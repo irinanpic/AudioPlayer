@@ -1,0 +1,34 @@
+{
+  "id": "pixel_runner",
+  "name": "ドットランナー（軽量）",
+  "default_fps": 8,
+  "states": {
+    "run": {
+      "frames": [
+        "run_01.png",
+        "run_02.png",
+        "run_03.png",
+        "run_04.png"
+      ],
+      "loop": true
+    },
+    "idle": {
+      "frames": [
+        "idle_01.png",
+        "idle_02.png"
+      ],
+      "loop": true
+    }
+  },
+  "background": {
+    "image": "bg.png",
+    "gradient_colors": [
+      "#08101C",
+      "#0D2421",
+      "#0B101B"
+    ],
+    "accent_color": "#10D683",
+    "dark_overlay_opacity": 0.45,
+    "light_overlay_opacity": 0.65
+  }
+}

@@ -1,0 +1,126 @@
+{
+  "id": "horn_girl",
+  "name": "ツノっ子ランナー",
+  "default_fps": 10,
+  "states": {
+    "run": {
+      "frames": [
+        "run_01.png",
+        "run_02.png",
+        "run_03.png",
+        "run_04.png",
+        "run_05.png",
+        "run_06.png"
+      ],
+      "loop": true,
+      "variants": [
+        {
+          "id": "stumble",
+          "frames": [
+            "stumble_01.png",
+            "stumble_02.png",
+            "stumble_03.png",
+            "stumble_04.png"
+          ],
+          "fps": 12,
+          "chance_per_minute": 0.08,
+          "cooldown_sec": 90,
+          "return_to": "run"
+        },
+        {
+          "id": "look_back",
+          "frames": [
+            "look_01.png",
+            "look_02.png"
+          ],
+          "fps": 8,
+          "chance_per_minute": 0.15,
+          "cooldown_sec": 45,
+          "return_to": "run"
+        }
+      ]
+    },
+    "idle": {
+      "frames": [
+        "idle_01.png",
+        "idle_02.png"
+      ],
+      "fps": 3,
+      "loop": true,
+      "variants": [
+        {
+          "id": "sleep",
+          "frames": [
+            "sleep_01.png",
+            "sleep_02.png"
+          ],
+          "fps": 4,
+          "after_idle_sec": 30,
+          "loop": true
+        },
+        {
+          "id": "tea_break",
+          "frames": [
+            "tea_01.png",
+            "idle_02.png"
+          ],
+          "fps": 2,
+          "chance_per_minute": 0.25,
+          "cooldown_sec": 40,
+          "return_to": "idle"
+        }
+      ]
+    }
+  },
+  "events": {
+    "on_seek_fast": {
+      "frames": [
+        "dash_01.png",
+        "dash_02.png"
+      ],
+      "fps": 16
+    },
+    "on_track_change": {
+      "frames": [
+        "jump_01.png",
+        "jump_02.png",
+        "jump_03.png",
+        "jump_04.png"
+      ],
+      "fps": 10,
+      "return_to": "run"
+    },
+    "on_resume_playing": {
+      "frames": [
+        "wake_panic_01.png",
+        "wake_panic_02.png",
+        "wake_panic_03.png"
+      ],
+      "fps": 12,
+      "min_background_sec": 180,
+      "chance": 0.45,
+      "return_to": "run"
+    },
+    "on_resume_idle": {
+      "frames": [
+        "yawn_01.png",
+        "yawn_02.png"
+      ],
+      "fps": 6,
+      "min_background_sec": 300,
+      "chance": 0.5,
+      "return_to": "idle"
+    }
+  },
+  "background": {
+    "image": "bg.png",
+    "gradient_colors": [
+      "#1A1530",
+      "#2A1F4A",
+      "#0E1120"
+    ],
+    "accent_color": "#C5B0FF",
+    "dark_overlay_opacity": 0.50,
+    "light_overlay_opacity": 0.62
+  }
+}
