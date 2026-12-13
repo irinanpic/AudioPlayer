@@ -12,6 +12,8 @@ import '../data/models/app_settings.dart';
 import '../data/models/character_config.dart';
 import '../data/services/character_loader.dart';
 
+export 'audio_providers.dart' show playbackPersistenceServiceProvider;
+
 /// アプリケーション全体で共有する [AppDatabase] プロバイダ。
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
@@ -201,6 +203,61 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     await _saveAndUpdate(current.copyWith(characterSize: clamped));
   }
 
+  /// ホームウィジェット専用のキャラクターIDを設定する（`null` でアプリ本体と連動）。
+  ///
+  /// @param characterId ウィジェット用キャラクターID（アプリと同じにする場合は `null`）
+  /// @return 更新完了Future
+  Future<void> setWidgetCharacterId(String? characterId) async {
+    final current = state.value ?? const AppSettings();
+    final trimmed = characterId?.trim();
+    final normalized = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    if (current.widgetCharacterId == normalized) return;
+    final updated = normalized == null
+        ? current.copyWith(clearWidgetCharacterId: true)
+        : current.copyWith(widgetCharacterId: normalized);
+    await _saveAndUpdate(updated);
+  }
+
+  /// ホームウィジェットの再生中モーションキーを設定する（`null` でキャラクター既定値）。
+  ///
+  /// @param motionKey モーション識別キー（既定動作に戻す場合は `null`）
+  /// @return 更新完了Future
+  Future<void> setWidgetPlayingMotionKey(String? motionKey) async {
+    final current = state.value ?? const AppSettings();
+    final trimmed = motionKey?.trim();
+    final normalized = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    if (current.widgetPlayingMotionKey == normalized) return;
+    final updated = normalized == null
+        ? current.copyWith(clearWidgetPlayingMotionKey: true)
+        : current.copyWith(widgetPlayingMotionKey: normalized);
+    await _saveAndUpdate(updated);
+  }
+
+  /// ホームウィジェットの休憩中モーションキーを設定する（`null` でキャラクター既定値）。
+  ///
+  /// @param motionKey モーション識別キー（既定動作に戻す場合は `null`）
+  /// @return 更新完了Future
+  Future<void> setWidgetIdleMotionKey(String? motionKey) async {
+    final current = state.value ?? const AppSettings();
+    final trimmed = motionKey?.trim();
+    final normalized = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    if (current.widgetIdleMotionKey == normalized) return;
+    final updated = normalized == null
+        ? current.copyWith(clearWidgetIdleMotionKey: true)
+        : current.copyWith(widgetIdleMotionKey: normalized);
+    await _saveAndUpdate(updated);
+  }
+
+  /// ホームウィジェットでのキャラクターアニメーション有効/無効を切り替える。
+  ///
+  /// @param enabled アニメーションを有効にする場合は true
+  /// @return 更新完了Future
+  Future<void> setWidgetAnimationEnabled(bool enabled) async {
+    final current = state.value ?? const AppSettings();
+    if (current.widgetAnimationEnabled == enabled) return;
+    await _saveAndUpdate(current.copyWith(widgetAnimationEnabled: enabled));
+  }
+
   String _folderKey(String rawPath) {
     final norm = PathNormalizer.normalizeForComparison(rawPath);
     return (!kIsWeb && Platform.isWindows) ? norm.toLowerCase() : norm;
@@ -246,4 +303,28 @@ final selectedCharacterProvider = Provider<CharacterConfig?>((ref) {
     }
   }
   return characters.first;
+});
+
+/// ホームウィジェットに表示するキャラクター設定を解決して返すプロバイダ。
+///
+/// `widgetCharacterId` が `null` または利用可能な一覧から見つからない場合は
+/// [selectedCharacterProvider] へフォールバックする。
+final widgetCharacterProvider = Provider<CharacterConfig?>((ref) {
+  final selected = ref.watch(selectedCharacterProvider);
+  final widgetCharacterId = ref.watch(
+    settingsProvider.select((async) => async.value?.widgetCharacterId),
+  );
+  if (widgetCharacterId == null || widgetCharacterId.trim().isEmpty) {
+    return selected;
+  }
+  final characters = ref.watch(availableCharactersProvider).value;
+  if (characters == null || characters.isEmpty) {
+    return selected;
+  }
+  for (final character in characters) {
+    if (character.id == widgetCharacterId) {
+      return character;
+    }
+  }
+  return selected;
 });

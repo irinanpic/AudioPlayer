@@ -3,9 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:simple_audio_player/core/app_constants.dart';
 import 'package:simple_audio_player/data/db/app_database.dart';
+import 'package:simple_audio_player/data/db/settings_repository.dart';
 import 'package:simple_audio_player/data/db/track_repository.dart';
 import 'package:simple_audio_player/data/models/character_config.dart';
+import 'package:simple_audio_player/data/models/playback_snapshot.dart';
 import 'package:simple_audio_player/data/models/track.dart';
+import 'package:simple_audio_player/data/services/home_widget_bridge_service.dart';
+import 'package:simple_audio_player/data/services/playback_persistence_service.dart';
 import 'package:simple_audio_player/main.dart';
 import 'package:simple_audio_player/providers/audio_providers.dart';
 import 'package:simple_audio_player/providers/runner_animation_controller.dart';
@@ -473,6 +477,263 @@ void main() {
       expect(find.text('バッテリー最適化の除外'), findsOneWidget);
       expect(find.text('許可する'), findsOneWidget);
       expect(find.text('制限を解除'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('SettingsScreen のウィジェット設定・2状態プレビュー・記憶状態表示とクリアが動作すること', (
+      WidgetTester tester,
+    ) async {
+      final db = AppDatabase(
+        databaseFactory: databaseFactoryFfiNoIsolate,
+        dbPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+
+      final trackRepo = TrackRepository(db);
+      final settingsRepo = SettingsRepository(db);
+      await trackRepo.upsertTrack(
+        const Track(
+          filePath: 'C:/Music/memory_song.mp3',
+          title: '記憶テスト曲',
+          artist: '歌手M',
+          durationMs: 240000,
+        ),
+      );
+      final persistence = PlaybackPersistenceService(settingsRepo, trackRepo);
+      await persistence.saveSnapshot(
+        const PlaybackSnapshot(
+          trackFilePath: 'C:/Music/memory_song.mp3',
+          queueFilePaths: ['C:/Music/memory_song.mp3'],
+          positionMs: 65000,
+        ),
+      );
+
+      final testChar1 = _buildTestHornGirlConfig();
+      const testChar2 = CharacterConfig(
+        id: 'pixel_runner',
+        name: 'ドットランナー（軽量）',
+        defaultFps: 8,
+        basePath: 'assets/characters/pixel_runner',
+        states: {
+          'run': CharacterStateConfig(frames: ['run_01.png', 'run_02.png'], fps: 8),
+          'idle': CharacterStateConfig(frames: ['idle_01.png'], fps: 4),
+        },
+      );
+
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            useMockAudioEngineProvider.overrideWithValue(true),
+            availableCharactersProvider.overrideWith(
+              (ref) async => [testChar1, testChar2],
+            ),
+            homeWidgetBridgeServiceProvider.overrideWithValue(
+              HomeWidgetBridgeService(isSupportedOverride: false),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SettingsScreen(
+                showAndroidWidgetSettingsOverride: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final scrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('ホーム画面ウィジェット（Android）'),
+        250,
+        scrollable: scrollable,
+      );
+      await tester.scrollUntilVisible(
+        find.text('ウィジェットへ即時同期'),
+        250,
+        scrollable: scrollable,
+      );
+
+      expect(find.text('ホーム画面ウィジェット（Android）'), findsOneWidget);
+      expect(find.text('ウィジェットアニメーション'), findsOneWidget);
+      expect(find.text('ウィジェット用キャラクター'), findsOneWidget);
+      expect(find.text('再生中モーション'), findsOneWidget);
+      expect(find.text('休憩・非起動時モーション'), findsOneWidget);
+      expect(find.text('再生中'), findsOneWidget);
+      expect(find.text('休憩・非起動時'), findsOneWidget);
+      expect(find.text('ウィジェットへ即時同期'), findsOneWidget);
+
+      // 既定解決時のプレビュー表示（run と idle）
+      expect(find.textContaining('run · 10fps'), findsOneWidget);
+      expect(find.textContaining('idle · 10fps'), findsOneWidget);
+
+      // 再生中モーションを「ジャンプ（曲変更）」(on_track_change) へ変更
+      final playingDropdown = find.byType(DropdownButton<String?>).at(1);
+      await tester.ensureVisible(playingDropdown);
+      await tester.pump();
+      await tester.tap(playingDropdown);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.textContaining('ジャンプ（曲変更）').last);
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.textContaining('on_track_change · 10fps'), findsOneWidget);
+
+      // ウィジェットへ即時同期ボタンで SnackBar が表示されること
+      final syncBtn = find.text('ウィジェットへ即時同期');
+      await tester.ensureVisible(syncBtn);
+      await tester.pump();
+      await tester.tap(syncBtn);
+      await tester.pump();
+      expect(find.text('ウィジェットへ最新状態を同期しました'), findsOneWidget);
+
+      // 完全省電力モードを ON にすると注記と「静止画」表示に切り替わること
+      final powerSwitch = find.widgetWithText(
+        SwitchListTile,
+        '完全省電力モード（アニメーションOFF）',
+      );
+      await tester.scrollUntilVisible(
+        powerSwitch,
+        -250,
+        scrollable: scrollable,
+      );
+      await tester.ensureVisible(powerSwitch);
+      await tester.pump();
+      await tester.tap(powerSwitch);
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.scrollUntilVisible(
+        find.text('ウィジェットへ即時同期'),
+        250,
+        scrollable: scrollable,
+      );
+      expect(
+        find.text('完全省電力モードがONの間は、ウィジェット側も静止画表示になります。'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('on_track_change · 静止画'), findsOneWidget);
+
+      // デバッグパネルを展開して記憶中の前回再生状態確認とクリアボタンを検証
+      final debugTile = find.text('デバッグ：キャラ演出テスト');
+      await tester.scrollUntilVisible(
+        debugTile,
+        250,
+        scrollable: scrollable,
+      );
+      await tester.ensureVisible(debugTile);
+      await tester.pump();
+      await tester.tap(debugTile);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.scrollUntilVisible(
+        find.text('記憶をクリア'),
+        200,
+        scrollable: scrollable,
+      );
+      await tester.ensureVisible(find.text('記憶をクリア'));
+      await tester.pump();
+      expect(find.text('記憶中の前回再生状態'), findsOneWidget);
+      expect(find.textContaining('曲名: 記憶テスト曲'), findsOneWidget);
+      expect(find.textContaining('01:05'), findsOneWidget);
+
+      await tester.tap(find.text('記憶をクリア'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('記憶中の前回再生状態はありません'), findsOneWidget);
+      expect(await persistence.loadSnapshot(), isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('起動時に前回曲・キュー・再生位置が復元され、初回復元時に onTrackChange が誤発火しないこと', (
+      WidgetTester tester,
+    ) async {
+      final db = AppDatabase(
+        databaseFactory: databaseFactoryFfiNoIsolate,
+        dbPath: inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+
+      final trackRepo = TrackRepository(db);
+      final settingsRepo = SettingsRepository(db);
+      const track1 = Track(
+        filePath: 'C:/Music/first.mp3',
+        title: '最初の曲',
+        artist: '歌手1',
+        durationMs: 180000,
+        folderPath: 'C:/Music',
+      );
+      const track2 = Track(
+        filePath: 'C:/Music/second.mp3',
+        title: '前回の続きの曲',
+        artist: '歌手2',
+        durationMs: 200000,
+        folderPath: 'C:/Music',
+      );
+      await trackRepo.upsertTrack(track1);
+      await trackRepo.upsertTrack(track2);
+
+      final persistence = PlaybackPersistenceService(settingsRepo, trackRepo);
+      await persistence.saveSnapshot(
+        const PlaybackSnapshot(
+          trackFilePath: 'C:/Music/second.mp3',
+          queueFilePaths: ['C:/Music/first.mp3', 'C:/Music/second.mp3'],
+          positionMs: 45000,
+        ),
+      );
+
+      tester.view.physicalSize = const Size(480, 840);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            useMockAudioEngineProvider.overrideWithValue(true),
+            availableCharactersProvider.overrideWith(
+              (ref) async => [_buildTestHornGirlConfig()],
+            ),
+            homeWidgetBridgeServiceProvider.overrideWithValue(
+              HomeWidgetBridgeService(isSupportedOverride: false),
+            ),
+          ],
+          child: const SimpleAudioPlayerApp(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+
+      final element = tester.element(find.byType(SimpleAudioPlayerApp));
+      final container = ProviderScope.containerOf(element);
+      final engine = container.read(audioEngineProvider);
+
+      // 前回曲・キュー・再生位置が一時停止状態で復元されていること
+      expect(engine.currentTrack?.filePath, 'C:/Music/second.mp3');
+      expect(engine.queue.length, 2);
+      expect(engine.currentPosition, const Duration(milliseconds: 45000));
+      expect(engine.isPlaying, isFalse);
+      expect(find.text('前回の続きの曲'), findsOneWidget);
+      expect(find.text('00:45'), findsOneWidget);
+
+      // 初回復元直後に on_track_change ジャンプ演出が誤発火していないこと
+      final animAfterRestore = container.read(runnerAnimationProvider);
+      expect(animAfterRestore.activeKey, 'idle');
+      expect(animAfterRestore.lastTriggeredEvent, isNull);
+
+      // 復元後の手動曲変更では on_track_change が正常に発火すること
+      await container.read(playbackControllerProvider).skipToPrevious();
+      await tester.pump(const Duration(milliseconds: 50));
+      final animAfterSkip = container.read(runnerAnimationProvider);
+      expect(animAfterSkip.activeKey, 'on_track_change');
       expect(tester.takeException(), isNull);
     });
   });

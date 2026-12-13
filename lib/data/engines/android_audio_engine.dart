@@ -376,7 +376,11 @@ class AndroidAudioEngine implements AudioEngine {
   double get currentVolume => _volume;
 
   @override
-  Future<void> setQueue(List<Track> tracks, {int initialIndex = 0}) async {
+  Future<void> setQueue(
+    List<Track> tracks, {
+    int initialIndex = 0,
+    Duration initialPosition = Duration.zero,
+  }) async {
     if (_disposed) return;
     _playInterrupted = false;
     final handler = await _getOrInitHandlerSafely();
@@ -402,6 +406,15 @@ class AndroidAudioEngine implements AudioEngine {
     final clampedIndex = initialIndex.clamp(0, _queue.length - 1);
     _currentIndex = clampedIndex;
 
+    final targetTrack = _queue[clampedIndex];
+    final maxDuration =
+        targetTrack.durationMs > 0 ? targetTrack.duration : null;
+    var clampedPos =
+        initialPosition.isNegative ? Duration.zero : initialPosition;
+    if (maxDuration != null && clampedPos > maxDuration) {
+      clampedPos = maxDuration;
+    }
+
     final mediaItems = _queue.map(_toMediaItem).toList(growable: false);
     if (handler != null) {
       handler.queue.add(mediaItems);
@@ -417,7 +430,7 @@ class AndroidAudioEngine implements AudioEngine {
       await _player.setAudioSources(
         sources,
         initialIndex: clampedIndex,
-        initialPosition: Duration.zero,
+        initialPosition: clampedPos,
         preload: true,
       );
       await _applyPlayModeToPlayer(_playMode);
@@ -426,7 +439,7 @@ class AndroidAudioEngine implements AudioEngine {
     }
 
     _emitTrack();
-    _emitPosition(Duration.zero);
+    _emitPosition(clampedPos);
     _syncMediaItem();
     _syncPlaybackState();
   }
@@ -449,7 +462,23 @@ class AndroidAudioEngine implements AudioEngine {
       if (_player.processingState == ProcessingState.completed) {
         await _player.seek(Duration.zero, index: 0);
       }
-      await _player.play();
+      if (!_disposed && !_isPlaying) {
+        _isPlaying = true;
+        _emitPlaying();
+      }
+      _syncPlaybackState();
+      // just_audio の AudioPlayer.play() は一時停止または曲完了まで Future が終わらないため、
+      // await すると呼び出し元（ウィジェット操作キュー等）がブロックされる。非同期発火で即座に制御を返す。
+      unawaited(
+        _player.play().catchError((Object _) {
+          if (_disposed) return;
+          if (_isPlaying) {
+            _isPlaying = false;
+            _emitPlaying();
+          }
+          _syncPlaybackState();
+        }),
+      );
     } catch (_) {
       // 再生エラー時は停止状態へ戻す
       _isPlaying = false;
@@ -462,6 +491,10 @@ class AndroidAudioEngine implements AudioEngine {
   Future<void> pause() async {
     if (_disposed) return;
     await _player.pause();
+    if (!_disposed && _isPlaying) {
+      _isPlaying = false;
+      _emitPlaying();
+    }
     _syncPlaybackState();
   }
 

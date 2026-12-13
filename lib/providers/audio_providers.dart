@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/engines/audio_engine.dart';
 import '../data/engines/audio_engine_factory.dart';
 import '../data/models/track.dart';
+import '../data/services/playback_persistence_service.dart';
+import 'library_providers.dart';
+import 'settings_providers.dart';
 
 /// テストやデバッグ時にモック再生エンジンを強制使用するかどうかのフラグプロバイダー。
 ///
@@ -101,15 +104,39 @@ final volumeProvider = StreamProvider<double>((ref) async* {
 /// OS固有の実装詳細を隠蔽した統一操作を提供する。
 class PlaybackController {
   final AudioEngine _engine;
+  final void Function(Duration position)? onPositionCommitted;
+  final Set<void Function(Duration position)> _positionCommittedListeners = {};
   double _lastNonZeroVolume = 1.0;
 
   /// [PlaybackController] を生成する。
   ///
   /// @param engine 操作対象の再生エンジン
-  PlaybackController(this._engine) {
+  /// @param onPositionCommitted シーク等により再生位置が確定した際の任意コールバック
+  PlaybackController(
+    this._engine, {
+    this.onPositionCommitted,
+  }) {
     if (_engine.currentVolume > 0.0) {
       _lastNonZeroVolume = _engine.currentVolume;
     }
+  }
+
+  /// シーク等による再生位置確定通知リスナーを登録する。
+  ///
+  /// @param listener 確定位置を受け取るコールバック
+  void addPositionCommittedListener(
+    void Function(Duration position) listener,
+  ) {
+    _positionCommittedListeners.add(listener);
+  }
+
+  /// 登録済みの再生位置確定通知リスナーを解除する。
+  ///
+  /// @param listener 解除するコールバック
+  void removePositionCommittedListener(
+    void Function(Duration position) listener,
+  ) {
+    _positionCommittedListeners.remove(listener);
   }
 
   /// 現在の再生状態を同期取得する。
@@ -151,9 +178,38 @@ class PlaybackController {
   ///
   /// @param tracks 再生対象のトラック一覧
   /// @param initialIndex 初期選択インデックス（既定値: 0）
+  /// @param initialPosition 初期再生位置（既定値: [Duration.zero]）
   /// @return 処理完了Future
-  Future<void> setQueue(List<Track> tracks, {int initialIndex = 0}) {
-    return _engine.setQueue(tracks, initialIndex: initialIndex);
+  Future<void> setQueue(
+    List<Track> tracks, {
+    int initialIndex = 0,
+    Duration initialPosition = Duration.zero,
+  }) {
+    return _engine.setQueue(
+      tracks,
+      initialIndex: initialIndex,
+      initialPosition: initialPosition,
+    );
+  }
+
+  /// 保存済みキューと再生位置を指定して再生キューを復元する。
+  ///
+  /// 再生は自動開始せず、一時停止状態のまま指定トラック・位置を読み込む。
+  ///
+  /// @param tracks 復元対象のトラック一覧
+  /// @param initialIndex 初期選択インデックス（既定値: 0）
+  /// @param initialPosition 復元する初期再生位置（既定値: [Duration.zero]）
+  /// @return 処理完了Future
+  Future<void> restoreQueue(
+    List<Track> tracks, {
+    int initialIndex = 0,
+    Duration initialPosition = Duration.zero,
+  }) {
+    return _engine.setQueue(
+      tracks,
+      initialIndex: initialIndex,
+      initialPosition: initialPosition,
+    );
   }
 
   /// 再生キューを設定し、必要に応じて即座に再生を開始する。
@@ -193,11 +249,29 @@ class PlaybackController {
     return _engine.play();
   }
 
-  /// 指定位置へシークする。
+  /// 指定位置へシークし、確定した再生位置を通知する。
   ///
   /// @param position 移動先の再生位置
   /// @return 処理完了Future
-  Future<void> seek(Duration position) => _engine.seek(position);
+  Future<void> seek(Duration position) async {
+    await _engine.seek(position);
+    final committed = _clampPositionForCurrentTrack(position);
+    onPositionCommitted?.call(committed);
+    for (final listener in List.of(_positionCommittedListeners)) {
+      listener(committed);
+    }
+  }
+
+  Duration _clampPositionForCurrentTrack(Duration position) {
+    final track = _engine.currentTrack;
+    final maxDuration =
+        track != null && track.durationMs > 0 ? track.duration : null;
+    var clamped = position.isNegative ? Duration.zero : position;
+    if (maxDuration != null && clamped > maxDuration) {
+      clamped = maxDuration;
+    }
+    return clamped;
+  }
 
   /// 次の曲へスキップする。
   ///
@@ -285,4 +359,12 @@ class PlaybackController {
 final playbackControllerProvider = Provider<PlaybackController>((ref) {
   final engine = ref.watch(audioEngineProvider);
   return PlaybackController(engine);
+});
+
+/// 前回再生状態の保存・復元サービスを提供するプロバイダー。
+final playbackPersistenceServiceProvider =
+    Provider<PlaybackPersistenceService>((ref) {
+  final settingsRepo = ref.watch(settingsRepositoryProvider);
+  final trackRepo = ref.watch(trackRepositoryProvider);
+  return PlaybackPersistenceService(settingsRepo, trackRepo);
 });

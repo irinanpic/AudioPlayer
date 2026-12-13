@@ -182,5 +182,116 @@ void main() {
         }
       }
     });
+
+    test('widget モーション設定の JSON パース・列挙・解決とフォールバックが動作すること', () {
+      const jsonWithWidget = '''
+      {
+        "id": "widget_char",
+        "name": "ウィジェット対応キャラ",
+        "default_fps": 10,
+        "states": {
+          "run": {
+            "frames": ["run_01.png", "run_02.png"],
+            "fps": 12,
+            "variants": [
+              { "id": "stumble", "frames": ["stumble_01.png"], "fps": 8 }
+            ]
+          },
+          "idle": {
+            "frames": ["idle_01.png"],
+            "fps": 4,
+            "variants": [
+              { "id": "sleep", "frames": ["sleep_01.png", "sleep_02.png"], "fps": 3 }
+            ]
+          }
+        },
+        "events": {
+          "on_seek_fast": { "frames": ["dash_01.png"], "fps": 16 }
+        },
+        "widget": {
+          "playing": { "frames": ["w_play_01.png", "w_play_02.png"], "fps": 6 },
+          "idle": { "frames": ["w_idle_01.png"], "fps": 2 }
+        }
+      }
+      ''';
+
+      final config = CharacterConfig.fromJsonString(jsonWithWidget);
+      expect(config.widgetConfig, isNotNull);
+      expect(config.widgetConfig?.playing?.frames, ['w_play_01.png', 'w_play_02.png']);
+      expect(config.widgetConfig?.playing?.fps, 6);
+      expect(config.widgetConfig?.idle?.frames, ['w_idle_01.png']);
+      expect(config.widgetConfig?.idle?.fps, 2);
+
+      // toJson -> fromJson ラウンドトリップで等価性が保たれること
+      final roundTrip = CharacterConfig.fromJson(config.toJson());
+      expect(roundTrip, config);
+      expect(roundTrip.hashCode, config.hashCode);
+      expect(config.copyWith(clearWidgetConfig: true).widgetConfig, isNull);
+
+      // listSelectableMotions が重複なく日本語ラベル付きで列挙すること
+      final motions = config.listSelectableMotions();
+      final keys = motions.map((m) => m.key).toList();
+      expect(
+        keys,
+        [
+          'widget.playing',
+          'widget.idle',
+          'run',
+          'idle',
+          'stumble',
+          'sleep',
+          'on_seek_fast',
+        ],
+      );
+      expect(motions.every((m) => m.label.isNotEmpty), isTrue);
+
+      // motionKey == null 時は widget 定義を優先すること
+      final defaultPlaying = config.resolveWidgetMotion(isPlaying: true);
+      expect(defaultPlaying.key, 'widget.playing');
+      expect(defaultPlaying.frames, ['w_play_01.png', 'w_play_02.png']);
+      expect(defaultPlaying.fps, 6);
+
+      final defaultIdle = config.resolveWidgetMotion(isPlaying: false);
+      expect(defaultIdle.key, 'widget.idle');
+      expect(defaultIdle.frames, ['w_idle_01.png']);
+      expect(defaultIdle.fps, 2);
+
+      // 明示指定時は variants や events も解決でき、未知キー時は既定へフォールバックすること
+      final explicitVariant = config.resolveWidgetMotion(
+        isPlaying: true,
+        motionKey: 'stumble',
+      );
+      expect(explicitVariant.key, 'stumble');
+      expect(explicitVariant.frames, ['stumble_01.png']);
+      expect(explicitVariant.fps, 8);
+
+      final explicitEvent = config.resolveWidgetMotion(
+        isPlaying: false,
+        motionKey: 'on_seek_fast',
+      );
+      expect(explicitEvent.key, 'on_seek_fast');
+      expect(explicitEvent.fps, 16);
+
+      final unknownFallback = config.resolveWidgetMotion(
+        isPlaying: true,
+        motionKey: 'missing_motion',
+      );
+      expect(unknownFallback.key, 'widget.playing');
+
+      // widget 未定義かつ idle 未定義の最小構成では run へフォールバックすること
+      final minimal = CharacterConfig.fromJsonString('''
+      {
+        "id": "minimal_widget_fallback",
+        "default_fps": 9,
+        "states": {
+          "run": { "frames": ["r1.png", "r2.png"] }
+        }
+      }
+      ''');
+      expect(minimal.widgetConfig, isNull);
+      expect(minimal.resolveWidgetMotion(isPlaying: true).key, 'run');
+      expect(minimal.resolveWidgetMotion(isPlaying: false).key, 'run');
+      expect(minimal.resolveWidgetMotion(isPlaying: false).fps, 9);
+    });
   });
 }

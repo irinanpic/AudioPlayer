@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- カスタムランチャーの RemoteViews でも安全に展開できるウィジェットボタン用リップル背景 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33888888" />

@@ -57,6 +57,8 @@ class WindowsAudioEngine implements AudioEngine {
   bool _isOpeningTrack = false;
   bool _handlingCompletion = false;
   int _openGeneration = 0;
+  Duration? _pendingInitialPosition;
+  int _pendingInitialPositionGeneration = -1;
 
   /// [WindowsAudioEngine] を生成する。
   ///
@@ -226,6 +228,18 @@ class WindowsAudioEngine implements AudioEngine {
       _player.stream.duration.listen((duration) {
         if (_disposed) return;
         if (duration > Duration.zero) {
+          final pendingPos = _pendingInitialPosition;
+          if (pendingPos != null &&
+              _pendingInitialPositionGeneration == _openGeneration) {
+            _pendingInitialPosition = null;
+            final target = pendingPos > duration ? duration : pendingPos;
+            // media_kit がヘッダ解析完了時に位置を 0 へ戻すケースに備え、最初の有効 duration 確定時に 1 回だけ補正する
+            if (target > Duration.zero &&
+                (_player.state.position - target).abs() >
+                    const Duration(milliseconds: 500)) {
+              unawaited(_seekPendingInitialPosition(target, _openGeneration));
+            }
+          }
           _syncSmtcTimeline(force: true);
         }
       }),
@@ -244,6 +258,12 @@ class WindowsAudioEngine implements AudioEngine {
     _positionSubscription = _player.stream.position.listen(
       (position) {
         if (_disposed || _positionController.isClosed) return;
+        if (_pendingInitialPosition != null &&
+            _pendingInitialPositionGeneration == _openGeneration &&
+            position == Duration.zero) {
+          // 初期位置シーク完了前に 0ms が一時通知されてUIがちらつくのを防ぐ
+          return;
+        }
         _positionController.add(position);
         _syncSmtcTimeline(positionOverride: position);
       },
@@ -339,7 +359,11 @@ class WindowsAudioEngine implements AudioEngine {
   double get currentVolume => _volume;
 
   @override
-  Future<void> setQueue(List<Track> tracks, {int initialIndex = 0}) async {
+  Future<void> setQueue(
+    List<Track> tracks, {
+    int initialIndex = 0,
+    Duration initialPosition = Duration.zero,
+  }) async {
     if (_disposed) return;
 
     _queue = List<Track>.unmodifiable(tracks);
@@ -347,6 +371,8 @@ class WindowsAudioEngine implements AudioEngine {
 
     if (_queue.isEmpty) {
       _openGeneration++;
+      _pendingInitialPosition = null;
+      _pendingInitialPositionGeneration = -1;
       _currentIndex = -1;
       _isPlaying = false;
       try {
@@ -360,24 +386,59 @@ class WindowsAudioEngine implements AudioEngine {
     }
 
     final clampedIndex = initialIndex.clamp(0, _queue.length - 1);
-    await _openTrackAt(clampedIndex, autoPlay: false);
+    await _openTrackAt(
+      clampedIndex,
+      autoPlay: false,
+      initialPosition: initialPosition,
+    );
   }
 
-  Future<void> _openTrackAt(int index, {required bool autoPlay}) async {
+  Future<void> _openTrackAt(
+    int index, {
+    required bool autoPlay,
+    Duration initialPosition = Duration.zero,
+  }) async {
     if (_disposed || _queue.isEmpty) return;
     final clamped = index.clamp(0, _queue.length - 1);
     final generation = ++_openGeneration;
+    final track = _queue[clamped];
+    final clampedPos = _clampPositionForTrack(initialPosition, track);
+
+    if (clampedPos > Duration.zero) {
+      _pendingInitialPosition = clampedPos;
+      _pendingInitialPositionGeneration = generation;
+    } else {
+      _pendingInitialPosition = null;
+      _pendingInitialPositionGeneration = -1;
+    }
+
     _isOpeningTrack = true;
     _currentIndex = clamped;
     _emitTrack();
-    _emitPosition(Duration.zero);
+    _emitPosition(clampedPos);
     _syncSmtcMetadata();
-    _syncSmtcTimeline(positionOverride: Duration.zero, force: true);
+    _syncSmtcTimeline(positionOverride: clampedPos, force: true);
 
-    final track = _queue[clamped];
     try {
       await _player.open(Media(track.filePath), play: autoPlay);
       if (_disposed || generation != _openGeneration) return;
+      if (clampedPos > Duration.zero) {
+        final playerDuration = _player.state.duration;
+        var seekTarget = clampedPos;
+        if (playerDuration > Duration.zero && seekTarget > playerDuration) {
+          seekTarget = playerDuration;
+        }
+        try {
+          await _player.seek(seekTarget);
+        } catch (_) {}
+        if (_disposed || generation != _openGeneration) return;
+        if (playerDuration > Duration.zero &&
+            _pendingInitialPositionGeneration == generation) {
+          _pendingInitialPosition = null;
+        }
+        _emitPosition(seekTarget);
+        _syncSmtcTimeline(positionOverride: seekTarget, force: true);
+      }
       _isPlaying = autoPlay;
       _emitPlaying();
       _syncSmtcPlaybackStatus();
@@ -391,6 +452,29 @@ class WindowsAudioEngine implements AudioEngine {
         _isOpeningTrack = false;
       }
     }
+  }
+
+  Future<void> _seekPendingInitialPosition(
+    Duration target,
+    int generation,
+  ) async {
+    if (_disposed || generation != _openGeneration) return;
+    try {
+      await _player.seek(target);
+    } catch (_) {}
+    if (_disposed || generation != _openGeneration) return;
+    _emitPosition(target);
+    _syncSmtcTimeline(positionOverride: target, force: true);
+  }
+
+  Duration _clampPositionForTrack(Duration position, Track? track) {
+    final maxDuration =
+        track != null && track.durationMs > 0 ? track.duration : null;
+    var clamped = position.isNegative ? Duration.zero : position;
+    if (maxDuration != null && clamped > maxDuration) {
+      clamped = maxDuration;
+    }
+    return clamped;
   }
 
   @override
@@ -431,6 +515,8 @@ class WindowsAudioEngine implements AudioEngine {
   @override
   Future<void> seek(Duration position) async {
     if (_disposed || _queue.isEmpty) return;
+    _pendingInitialPosition = null;
+    _pendingInitialPositionGeneration = -1;
     final track = currentTrack;
     final playerDuration = _player.state.duration;
     final maxDuration = playerDuration > Duration.zero

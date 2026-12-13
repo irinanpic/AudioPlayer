@@ -16,7 +16,7 @@
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true">
         <activity
-            android:name="com.ryanheise.audioservice.AudioServiceActivity"
+            android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
@@ -53,6 +53,21 @@
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
+        </receiver>
+
+        <!-- ホーム画面ウィジェット用 AppWidgetProvider レシーバ -->
+        <receiver
+            android:name=".StepTuneWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.simpleaudio.simple_audio_player.widget.ACTION_PLAY_PAUSE" />
+                <action android:name="com.simpleaudio.simple_audio_player.widget.ACTION_NEXT" />
+                <action android:name="com.simpleaudio.simple_audio_player.widget.ACTION_PREVIOUS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/step_tune_widget_info" />
         </receiver>
 
         <!-- Flutterプラグイン自動登録用の必須メタデータ -->

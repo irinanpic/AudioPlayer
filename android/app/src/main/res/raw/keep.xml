@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_music_note,@drawable/audio_service_*"
+    tools:keep="@drawable/ic_stat_music_note,@drawable/audio_service_*,@drawable/widget_background_dark,@drawable/widget_background_light,@drawable/widget_button_ripple,@drawable/ic_widget_play,@drawable/ic_widget_pause,@drawable/ic_widget_next,@drawable/ic_widget_previous,@layout/step_tune_widget,@layout/widget_character_frame,@xml/step_tune_widget_info,@string/widget_*"
     tools:shrinkMode="safe" />

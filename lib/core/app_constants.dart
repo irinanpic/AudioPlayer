@@ -68,4 +68,29 @@ abstract final class AppConstants {
 
   /// M3U8 プレイリスト名行プレフィックス
   static const String m3u8PlaylistPrefix = '#PLAYLIST:';
+
+  /// Android ホームウィジェット連携用 MethodChannel 名
+  static const String homeWidgetChannelName =
+      'com.simpleaudio.simple_audio_player/widget';
+
+  /// ホームウィジェットへ転送するアニメーションフレームの最大枚数
+  static const int widgetMaxFrameCount = 8;
+
+  /// ホームウィジェット用キャッシュ画像の1辺あたり最大ピクセルサイズ
+  static const int widgetFramePixelSize = 112;
+
+  /// ホームウィジェットの ViewFlipper 最小切り替え間隔（ミリ秒）
+  static const int widgetMinFlipIntervalMs = 80;
+
+  /// ホームウィジェットの ViewFlipper 最大切り替え間隔（ミリ秒）
+  static const int widgetMaxFlipIntervalMs = 2000;
+
+  /// 前回再生した楽曲ファイルパスの設定保存キー
+  static const String lastPlaybackTrackPathKey = 'last_playback_track_path';
+
+  /// 前回再生していたキュー内楽曲パス一覧の設定保存キー
+  static const String lastPlaybackQueuePathsKey = 'last_playback_queue_paths';
+
+  /// 前回再生位置（ミリ秒）の設定保存キー
+  static const String lastPlaybackPositionMsKey = 'last_playback_position_ms';
 }

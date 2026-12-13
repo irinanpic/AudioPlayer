@@ -43,6 +43,18 @@ class AppSettings {
   /// キャラクター表示サイズ（論理ピクセル、48.0〜108.0）
   final double characterSize;
 
+  /// ウィジェットに表示するキャラクターID（`null` の場合はアプリと同じ）
+  final String? widgetCharacterId;
+
+  /// ウィジェットの再生中モーションキー（`null` の場合はアプリ／既定と同じ）
+  final String? widgetPlayingMotionKey;
+
+  /// ウィジェットの休憩中モーションキー（`null` の場合はアプリ／既定と同じ）
+  final String? widgetIdleMotionKey;
+
+  /// ホームウィジェットでキャラクターアニメーションを有効にするかどうか
+  final bool widgetAnimationEnabled;
+
   /// プラットフォームに応じた非フォーカス時のアニメーション継続既定値。
   ///
   /// デスクトップ環境では他ウィンドウ操作中もキャラが見えるため true、
@@ -67,6 +79,10 @@ class AppSettings {
   /// @param enableCharacterBackground キャラクター連動背景有効フラグ
   /// @param keepAnimatingWhenUnfocused 非フォーカス時アニメーション継続フラグ
   /// @param characterSize キャラクター表示サイズ（論理ピクセル）
+  /// @param widgetCharacterId ウィジェット専用キャラクターID（null でアプリ連動）
+  /// @param widgetPlayingMotionKey ウィジェット再生中モーションキー（null で既定）
+  /// @param widgetIdleMotionKey ウィジェット休憩中モーションキー（null で既定）
+  /// @param widgetAnimationEnabled ウィジェットアニメーション有効フラグ
   const AppSettings({
     List<String> musicFolderPaths = const [],
     String? musicRootPath,
@@ -80,6 +96,10 @@ class AppSettings {
     this.enableCharacterBackground = true,
     bool? keepAnimatingWhenUnfocused,
     this.characterSize = AppConstants.defaultCharacterSize,
+    this.widgetCharacterId,
+    this.widgetPlayingMotionKey,
+    this.widgetIdleMotionKey,
+    this.widgetAnimationEnabled = true,
   })  : // constコンストラクタ互換を保ちつつ旧単一パス・OS別既定値をフォールバック解決するため
         // ignore: prefer_initializing_formals
         _musicFolderPaths = musicFolderPaths,
@@ -131,6 +151,13 @@ class AppSettings {
     bool? enableCharacterBackground,
     bool? keepAnimatingWhenUnfocused,
     double? characterSize,
+    String? widgetCharacterId,
+    bool clearWidgetCharacterId = false,
+    String? widgetPlayingMotionKey,
+    bool clearWidgetPlayingMotionKey = false,
+    String? widgetIdleMotionKey,
+    bool clearWidgetIdleMotionKey = false,
+    bool? widgetAnimationEnabled,
   }) {
     late final List<String> resolvedFolders;
     if (clearMusicRootPath) {
@@ -168,6 +195,17 @@ class AppSettings {
       characterSize: (characterSize ?? this.characterSize)
           .clamp(AppConstants.minCharacterSize, AppConstants.maxCharacterSize)
           .toDouble(),
+      widgetCharacterId: clearWidgetCharacterId
+          ? null
+          : (widgetCharacterId ?? this.widgetCharacterId),
+      widgetPlayingMotionKey: clearWidgetPlayingMotionKey
+          ? null
+          : (widgetPlayingMotionKey ?? this.widgetPlayingMotionKey),
+      widgetIdleMotionKey: clearWidgetIdleMotionKey
+          ? null
+          : (widgetIdleMotionKey ?? this.widgetIdleMotionKey),
+      widgetAnimationEnabled:
+          widgetAnimationEnabled ?? this.widgetAnimationEnabled,
     );
   }
 
@@ -189,6 +227,10 @@ class AppSettings {
       'enable_character_background': enableCharacterBackground ? '1' : '0',
       'keep_animating_when_unfocused': keepAnimatingWhenUnfocused ? '1' : '0',
       'character_size': characterSize.toString(),
+      'widget_character_id': widgetCharacterId ?? '',
+      'widget_playing_motion_key': widgetPlayingMotionKey ?? '',
+      'widget_idle_motion_key': widgetIdleMotionKey ?? '',
+      'widget_animation_enabled': widgetAnimationEnabled ? '1' : '0',
     };
   }
 
@@ -214,6 +256,10 @@ class AppSettings {
     final rawEnableBg = map['enable_character_background'];
     final rawKeepUnfocused = map['keep_animating_when_unfocused'];
     final rawCharSize = map['character_size'];
+    final rawWidgetCharId = map['widget_character_id']?.trim();
+    final rawWidgetPlayingMotion = map['widget_playing_motion_key']?.trim();
+    final rawWidgetIdleMotion = map['widget_idle_motion_key']?.trim();
+    final rawWidgetAnimEnabled = map['widget_animation_enabled'];
 
     final playMode = PlayMode.values.firstWhere(
       (mode) => mode.name == rawPlayMode,
@@ -247,6 +293,19 @@ class AppSettings {
       characterSize: (parsedCharSize ?? AppConstants.defaultCharacterSize)
           .clamp(AppConstants.minCharacterSize, AppConstants.maxCharacterSize)
           .toDouble(),
+      widgetCharacterId:
+          (rawWidgetCharId != null && rawWidgetCharId.isNotEmpty)
+              ? rawWidgetCharId
+              : null,
+      widgetPlayingMotionKey:
+          (rawWidgetPlayingMotion != null && rawWidgetPlayingMotion.isNotEmpty)
+              ? rawWidgetPlayingMotion
+              : null,
+      widgetIdleMotionKey:
+          (rawWidgetIdleMotion != null && rawWidgetIdleMotion.isNotEmpty)
+              ? rawWidgetIdleMotion
+              : null,
+      widgetAnimationEnabled: _parseBool(rawWidgetAnimEnabled, fallback: true),
     );
   }
 
@@ -298,7 +357,11 @@ class AppSettings {
         other.showWaveformVisualizer == showWaveformVisualizer &&
         other.enableCharacterBackground == enableCharacterBackground &&
         other.keepAnimatingWhenUnfocused == keepAnimatingWhenUnfocused &&
-        other.characterSize == characterSize;
+        other.characterSize == characterSize &&
+        other.widgetCharacterId == widgetCharacterId &&
+        other.widgetPlayingMotionKey == widgetPlayingMotionKey &&
+        other.widgetIdleMotionKey == widgetIdleMotionKey &&
+        other.widgetAnimationEnabled == widgetAnimationEnabled;
   }
 
   @override
@@ -314,5 +377,9 @@ class AppSettings {
         enableCharacterBackground,
         keepAnimatingWhenUnfocused,
         characterSize,
+        widgetCharacterId,
+        widgetPlayingMotionKey,
+        widgetIdleMotionKey,
+        widgetAnimationEnabled,
       );
 }

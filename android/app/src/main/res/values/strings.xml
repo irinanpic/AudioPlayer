@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ホーム画面ウィジェットの表示・アクセシビリティ用文言 -->
+    <string name="widget_description">キャラクターのアニメーション付きで音楽を再生・操作できる StepTune ウィジェット</string>
+    <string name="widget_default_title">StepTune</string>
+    <string name="widget_default_artist">タップして再生</string>
+    <string name="widget_cd_character">キャラクター表示</string>
+    <string name="widget_cd_previous">前の曲</string>
+    <string name="widget_cd_play_pause">再生または一時停止</string>
+    <string name="widget_cd_next">次の曲</string>
+</resources>

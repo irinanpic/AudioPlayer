@@ -235,12 +235,29 @@ void main() {
         enableCharacterBackground: false,
         keepAnimatingWhenUnfocused: false,
         characterSize: 96.0,
+        widgetCharacterId: 'horn_girl',
+        widgetPlayingMotionKey: 'on_seek_fast',
+        widgetIdleMotionKey: 'sleep',
+        widgetAnimationEnabled: false,
       );
       await settingsRepo.saveSettings(updated);
 
       final loaded = await settingsRepo.loadSettings();
       expect(loaded, updated);
+      expect(loaded.hashCode, updated.hashCode);
       expect(loaded.musicRootPath, 'D:/Audio/Collection');
+
+      // copyWith のクリアフラグが機能すること
+      final cleared = updated.copyWith(
+        clearWidgetCharacterId: true,
+        clearWidgetPlayingMotionKey: true,
+        clearWidgetIdleMotionKey: true,
+        widgetAnimationEnabled: true,
+      );
+      expect(cleared.widgetCharacterId, isNull);
+      expect(cleared.widgetPlayingMotionKey, isNull);
+      expect(cleared.widgetIdleMotionKey, isNull);
+      expect(cleared.widgetAnimationEnabled, isTrue);
 
       // 旧バージョン (music_root_path のみ) からの自動移行を確認
       final legacyMigrated = AppSettings.fromSettingsMap({

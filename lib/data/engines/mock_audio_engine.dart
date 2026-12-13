@@ -87,7 +87,11 @@ class MockAudioEngine implements AudioEngine {
   double get currentVolume => _volume;
 
   @override
-  Future<void> setQueue(List<Track> tracks, {int initialIndex = 0}) async {
+  Future<void> setQueue(
+    List<Track> tracks, {
+    int initialIndex = 0,
+    Duration initialPosition = Duration.zero,
+  }) async {
     if (_disposed) return;
     _stopTimer();
     _isPlaying = false;
@@ -97,9 +101,19 @@ class MockAudioEngine implements AudioEngine {
       _currentPosition = Duration.zero;
     } else {
       _currentIndex = initialIndex.clamp(0, _queue.length - 1);
-      _currentPosition = Duration.zero;
+      _currentPosition = _clampPosition(initialPosition, _queue[_currentIndex]);
     }
     _emitAllState();
+  }
+
+  Duration _clampPosition(Duration position, Track? track) {
+    final maxDuration =
+        track != null && track.durationMs > 0 ? track.duration : null;
+    var clamped = position.isNegative ? Duration.zero : position;
+    if (maxDuration != null && clamped > maxDuration) {
+      clamped = maxDuration;
+    }
+    return clamped;
   }
 
   @override

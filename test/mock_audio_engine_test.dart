@@ -1,6 +1,9 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:simple_audio_player/data/engines/android_audio_engine.dart';
@@ -68,6 +71,48 @@ void main() {
       await engine.setQueue(const []);
       expect(engine.currentIndex, -1);
       expect(engine.currentTrack, isNull);
+      expect(engine.currentPosition, Duration.zero);
+    });
+
+    test('setQueue の initialPosition 指定時にクランプされて再生位置が復元されること', () async {
+      final tracks = _buildTestTracks(2, durationMs: 8000);
+      final emittedPositions = <Duration>[];
+      final sub = engine.positionStream.listen(emittedPositions.add);
+
+      await engine.setQueue(
+        tracks,
+        initialIndex: 1,
+        initialPosition: const Duration(milliseconds: 3500),
+      );
+      expect(engine.currentIndex, 1);
+      expect(engine.isPlaying, isFalse);
+      expect(engine.currentPosition, const Duration(milliseconds: 3500));
+
+      // 曲長超過や負の値は安全にクランプされること
+      await engine.setQueue(
+        tracks,
+        initialIndex: 0,
+        initialPosition: const Duration(milliseconds: 99999),
+      );
+      expect(engine.currentPosition, const Duration(milliseconds: 8000));
+
+      await engine.setQueue(
+        tracks,
+        initialIndex: 0,
+        initialPosition: const Duration(milliseconds: -200),
+      );
+      expect(engine.currentPosition, Duration.zero);
+
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        emittedPositions,
+        [
+          const Duration(milliseconds: 3500),
+          const Duration(milliseconds: 8000),
+          Duration.zero,
+        ],
+      );
+      await sub.cancel();
     });
 
     test('再生・一時停止で状態ストリームと再生位置が更新されること', () async {
@@ -298,5 +343,183 @@ void main() {
         AudioProcessingState.completed,
       );
     });
+
+    test('AudioPlayer.play() が停止まで完了しなくても AndroidAudioEngine.play() がブロックせず pause() が即効くこと', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final tempDir = Directory.systemTemp.createTempSync('android_engine_test_');
+      const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(pathChannel, (call) async => tempDir.path);
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(pathChannel, null);
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final fakePlayer = _BlockingPlayFakeAudioPlayer();
+      final engine = AndroidAudioEngine(player: fakePlayer);
+      addTearDown(engine.dispose);
+
+      final tracks = _buildTestTracks(2);
+      await engine.setQueue(tracks);
+
+      // just_audio 実機同様に play() Future が即座には完了しなくても、
+      // AndroidAudioEngine.play() 自体はブロックせず完了すること
+      await engine.play().timeout(const Duration(milliseconds: 300));
+      expect(engine.isPlaying, isTrue);
+      expect(fakePlayer.playCallCount, 1);
+
+      // 後続の pause() も即座に効き、完了した play() Future によって再再生されないこと
+      await engine.pause().timeout(const Duration(milliseconds: 300));
+      expect(engine.isPlaying, isFalse);
+      expect(fakePlayer.pauseCallCount, 1);
+
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(engine.isPlaying, isFalse);
+      expect(fakePlayer.playCallCount, 1);
+    });
   });
+}
+
+/// `just_audio` の `AudioPlayer.play()` が一時停止・完了まで Future を解決しない実仕様を
+/// 再現するテスト用フェイク [AudioPlayer]。
+class _BlockingPlayFakeAudioPlayer implements AudioPlayer {
+  final StreamController<bool> _playingController =
+      StreamController<bool>.broadcast();
+  final StreamController<int?> _indexController =
+      StreamController<int?>.broadcast();
+  final StreamController<PlaybackEvent> _eventController =
+      StreamController<PlaybackEvent>.broadcast();
+  final StreamController<ProcessingState> _processingStateController =
+      StreamController<ProcessingState>.broadcast();
+
+  Completer<void>? _activePlayCompleter;
+  int playCallCount = 0;
+  int pauseCallCount = 0;
+  int _currentIndex = 0;
+  Duration _position = Duration.zero;
+  ProcessingState _processingState = ProcessingState.ready;
+
+  @override
+  Stream<bool> get playingStream => _playingController.stream;
+
+  @override
+  Stream<int?> get currentIndexStream => _indexController.stream;
+
+  @override
+  Stream<PlaybackEvent> get playbackEventStream => _eventController.stream;
+
+  @override
+  Stream<ProcessingState> get processingStateStream =>
+      _processingStateController.stream;
+
+  @override
+  Duration get position => _position;
+
+  @override
+  Duration get bufferedPosition => _position;
+
+  @override
+  double get speed => 1.0;
+
+  @override
+  Duration? get duration => const Duration(seconds: 10);
+
+  @override
+  ProcessingState get processingState => _processingState;
+
+  @override
+  bool get hasNext => _currentIndex == 0;
+
+  @override
+  bool get hasPrevious => _currentIndex > 0;
+
+  @override
+  Future<Duration?> setAudioSources(
+    List<AudioSource> audioSources, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+    ShuffleOrder? shuffleOrder,
+  }) async {
+    _currentIndex = initialIndex ?? 0;
+    _position = initialPosition ?? Duration.zero;
+    _processingState = ProcessingState.ready;
+    _indexController.add(_currentIndex);
+    _processingStateController.add(_processingState);
+    return duration;
+  }
+
+  @override
+  Future<void> setShuffleModeEnabled(bool enabled) async {}
+
+  @override
+  Future<void> setLoopMode(LoopMode mode) async {}
+
+  @override
+  Future<void> play() {
+    playCallCount++;
+    _playingController.add(true);
+    final completer = Completer<void>();
+    _activePlayCompleter = completer;
+    return completer.future;
+  }
+
+  @override
+  Future<void> pause() async {
+    pauseCallCount++;
+    _playingController.add(false);
+    final completer = _activePlayCompleter;
+    _activePlayCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  @override
+  Future<void> seek(Duration? position, {int? index}) async {
+    if (index != null) {
+      _currentIndex = index;
+      _indexController.add(_currentIndex);
+    }
+    if (position != null) {
+      _position = position;
+    }
+  }
+
+  @override
+  Future<void> seekToNext() async {
+    _currentIndex++;
+    _position = Duration.zero;
+    _indexController.add(_currentIndex);
+  }
+
+  @override
+  Future<void> seekToPrevious() async {
+    if (_currentIndex > 0) _currentIndex--;
+    _position = Duration.zero;
+    _indexController.add(_currentIndex);
+  }
+
+  @override
+  Future<void> stop() async {
+    await pause();
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {}
+
+  @override
+  Future<void> dispose() async {
+    await pause();
+    await _playingController.close();
+    await _indexController.close();
+    await _eventController.close();
+    await _processingStateController.close();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

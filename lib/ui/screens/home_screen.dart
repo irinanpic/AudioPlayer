@@ -10,6 +10,7 @@ import '../../core/app_constants.dart';
 import '../../data/models/app_settings.dart';
 import '../../data/models/character_config.dart';
 import '../../data/models/track.dart';
+import '../../providers/app_bootstrap_provider.dart';
 import '../../providers/audio_providers.dart';
 import '../../providers/runner_animation_controller.dart';
 import '../../providers/settings_providers.dart';
@@ -35,7 +36,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   int _mobileTabIndex = 0;
-  bool _initialSettingsSynced = false;
   late final RunnerAnimationController _runnerController;
 
   @override
@@ -43,6 +43,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _runnerController = ref.read(runnerControllerInstanceProvider);
+    // main() 経由でなくても ProviderScope から直接起動した場合に備えて冪等に初期化する
+    unawaited(ref.read(appBootstrapProvider).initialize());
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -83,12 +85,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _runnerController.setKeepAnimatingWhenUnfocused(
       settings.keepAnimatingWhenUnfocused,
     );
-    if (!_initialSettingsSynced) {
-      _initialSettingsSynced = true;
-      final playback = ref.read(playbackControllerProvider);
-      playback.setPlayMode(settings.playMode);
-      playback.setVolume(settings.volume);
-    }
   }
 
   @override
@@ -106,9 +102,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ref.read(isAppForegroundProvider.notifier).setForeground(isForeground);
     _runnerController.handleLifecycleStateChange(state);
 
-    if (isForeground) {
-      // 復帰時にエンジンから現在位置を1回同期し直す
+    if (!isForeground) {
+      // paused / hidden / detached および非継続時の inactive で現在再生位置を確実に保存する
+      unawaited(ref.read(appBootstrapProvider).saveCurrentPlaybackNow());
+    } else {
+      // 復帰時にエンジンから現在位置を1回同期し、ウィジェット表示も最新状態へ合わせる
       ref.invalidate(positionProvider);
+      unawaited(ref.read(appBootstrapProvider).syncWidgetStateNow());
     }
   }
 
@@ -154,6 +154,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       final prevTrack = previous?.value;
       final nextTrack = next.value;
       if (nextTrack != null && nextTrack.filePath != prevTrack?.filePath) {
+        if (ref
+            .read(appBootstrapProvider)
+            .consumeInitialRestoredTrack(nextTrack.filePath)) {
+          return;
+        }
         _runnerController.onTrackChange();
       }
     });

@@ -64,8 +64,13 @@ abstract class AudioEngine {
   ///
   /// @param tracks 再生対象のトラック一覧
   /// @param initialIndex 最初に再生対象とするインデックス（既定値: 0）
+  /// @param initialPosition 初期再生位置（既定値: [Duration.zero]）
   /// @return 処理完了Future
-  Future<void> setQueue(List<Track> tracks, {int initialIndex = 0});
+  Future<void> setQueue(
+    List<Track> tracks, {
+    int initialIndex = 0,
+    Duration initialPosition = Duration.zero,
+  });
 
   /// 再生を開始または再開する。
   ///
